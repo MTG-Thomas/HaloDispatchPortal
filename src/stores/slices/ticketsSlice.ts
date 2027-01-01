@@ -15,7 +15,7 @@ export interface TicketsSlice {
     ticketsError: string | null;
     currentPage: number;
     pageSize: number;
-    totalRecords: number;
+    ticketPageCount: number;
     autoRefreshEnabled: boolean;
     autoRefreshInterval: number;
     lastRefreshTime: Date | null;
@@ -49,7 +49,7 @@ export const createTicketsSlice: StateCreator<DispatchState, [], [], TicketsSlic
     ticketsError: null,
     currentPage: 1,
     pageSize: DEFAULT_PAGE_SIZE,
-    totalRecords: 0,
+    ticketPageCount: 0,
     autoRefreshEnabled: false,
     autoRefreshInterval: TICKET_AUTO_REFRESH_INTERVAL_MS,
     lastRefreshTime: null,
@@ -88,14 +88,19 @@ export const createTicketsSlice: StateCreator<DispatchState, [], [], TicketsSlic
                     undefined,
                     getUtcOffset(),
                     { signal },
-                ).then((response) => ({
-                    listId,
-                    tickets: response.tickets,
-                    recordCount: response.record_count,
-                })),
+                ).then(({ tickets, record_count, page_size }) => {
+                    const size =
+                        Number.isInteger(page_size) && page_size > 0 ? page_size : state.pageSize;
+                    return { listId, tickets, pageCount: Math.ceil(record_count / size) };
+                }),
             );
 
             const results = await Promise.all(ticketPromises);
+            signal.throwIfAborted();
+
+            // Halo pages each list independently. The same page number is
+            // requested from every list, so only the longest list sets the limit.
+            const ticketPageCount = Math.max(...results.map((result) => result.pageCount));
 
             // Store tickets by list
             const newTicketsByList = new Map<number, HaloTicket[]>();
@@ -154,7 +159,8 @@ export const createTicketsSlice: StateCreator<DispatchState, [], [], TicketsSlic
             set({
                 ticketsByList: newTicketsByList,
                 haloTickets: enrichedTickets,
-                totalRecords: enrichedTickets.length, // Use deduplicated count
+                currentPage: pageToLoad,
+                ticketPageCount,
                 ticketsLoading: false,
                 ticketsRefreshing: false,
                 lastRefreshTime: new Date(),

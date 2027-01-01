@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { TicketList } from "@/components/tickets/TicketListDnd";
+import * as haloApi from "@/services/halo-api";
 import { useDispatchStore } from "@/stores/useDispatchStore";
 import { DEFAULT_PRIORITY_BOOST_MAP, scoreBreakdown } from "@/lib/priority-score";
 import type { EnrichedTicket, TicketPriority } from "@/types/halo";
@@ -139,7 +140,7 @@ function seedTickets(tickets: EnrichedTicket[]) {
         ticketsError: null,
         currentPage: 1,
         pageSize: 25,
-        totalRecords: tickets.length,
+        ticketPageCount: 1,
         agents: [],
     });
 }
@@ -147,6 +148,70 @@ function seedTickets(tickets: EnrichedTicket[]) {
 function scoreBadges(): HTMLElement[] {
     return screen.getAllByTitle(/Dispatch score/);
 }
+
+describe("TicketList pagination", () => {
+    async function loadLists(...lists: number[][]) {
+        seedTickets([]);
+        const selectedListIds = lists.map((_, i) => 11 + i);
+        useDispatchStore.setState({ selectedListIds, pageSize: 100 });
+        vi.spyOn(haloApi, "getTickets").mockImplementation(
+            async (listId, _, page = 1, size = 100) => {
+                const ids = lists[listId - 11];
+                return {
+                    page_no: page,
+                    page_size: size,
+                    record_count: ids.length,
+                    tickets: ids
+                        .slice((page - 1) * size, page * size)
+                        .map((id) => enrichedTicket(id, 10, "High")),
+                };
+            },
+        );
+        await useDispatchStore.getState().loadTicketsForLists();
+        render(<TicketList />);
+    }
+
+    const ids = Array.from({ length: 120 }, (_, i) => i + 1);
+
+    it("keeps both list names and exactly two pages for identical 101-ticket lists", async () => {
+        const tickets = ids.slice(0, 101);
+        await loadLists(tickets, tickets);
+        expect(screen.getByText("100 Tickets")).toBeInTheDocument();
+        fireEvent.click(screen.getByTitle("Next page"));
+        expect(await screen.findByText("Synthetic ticket 101")).toBeInTheDocument();
+        expect(screen.getByText("List 11, List 12")).toBeInTheDocument();
+        expect(screen.getByTitle("Next page")).toBeDisabled();
+        expect(screen.getByTitle("Previous page")).toBeEnabled();
+    });
+
+    it("can return after a refresh removes the longer list's last ticket", async () => {
+        const longer = ids.slice(0, 101);
+        await loadLists(ids.slice(0, 60), longer);
+        fireEvent.click(screen.getByTitle("Next page"));
+        expect(await screen.findByText("Synthetic ticket 101")).toBeInTheDocument();
+        expect(screen.getByText("List 12")).toBeInTheDocument();
+
+        longer.pop();
+        fireEvent.click(screen.getByTitle("Refresh tickets"));
+        expect(await screen.findByText("No tickets found")).toBeInTheDocument();
+        expect(screen.getByTitle("Next page")).toBeDisabled();
+        fireEvent.click(screen.getByTitle("Previous page"));
+        expect(await screen.findByText("Synthetic ticket 1")).toBeInTheDocument();
+        expect(screen.queryByTitle("Next page")).not.toBeInTheDocument();
+    });
+
+    it("does not create a second page for two disjoint 60-ticket lists", async () => {
+        await loadLists(ids.slice(0, 60), ids.slice(60));
+        expect(screen.getByText("120 Tickets")).toBeInTheDocument();
+        expect(screen.queryByTitle("Next page")).not.toBeInTheDocument();
+    });
+
+    it("hides navigation for exactly one full page", async () => {
+        await loadLists(ids.slice(0, 100));
+        expect(screen.getByText("100 Tickets")).toBeInTheDocument();
+        expect(screen.queryByTitle("Next page")).not.toBeInTheDocument();
+    });
+});
 
 describe("TicketList tenant priority wiring", () => {
     it("scores badges with the tenant map built from loaded priority_ids", () => {

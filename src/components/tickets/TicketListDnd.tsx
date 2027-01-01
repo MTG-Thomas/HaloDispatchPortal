@@ -593,7 +593,7 @@ export function TicketList() {
         selectedTicketAreaId,
         currentPage,
         pageSize,
-        totalRecords,
+        ticketPageCount,
         setPage,
         setPageSize,
         agents,
@@ -774,8 +774,8 @@ export function TicketList() {
         });
     }, [filteredTickets, breachingNext, sort, now, priorityBoostMap]);
 
-    // Calculate total pages
-    const totalPages = Math.ceil(totalRecords / pageSize);
+    // A refresh can empty the last page. Keep the way back to earlier pages.
+    const totalPages = Math.max(currentPage, ticketPageCount);
 
     // Chunked rendering for long pages: first rows mount fast, the rest stream
     // in as the sentinel scrolls into view. Resets on page/search/list/sort change
@@ -978,8 +978,12 @@ export function TicketList() {
                                     className="pl-9"
                                 />
                             </div>
-                            <span className="text-sm font-medium text-muted-foreground">
-                                {totalRecords} {totalRecords === 1 ? "Ticket" : "Tickets"}
+                            <span
+                                className="text-sm font-medium text-muted-foreground"
+                                title="Unique tickets on this page"
+                            >
+                                {haloTickets.length}{" "}
+                                {haloTickets.length === 1 ? "Ticket" : "Tickets"}
                             </span>
                             <Select
                                 value={String(pageSize)}
@@ -1191,7 +1195,7 @@ export function TicketList() {
             </div>
 
             {/* Pagination */}
-            {!ticketsLoading && selectedListIds.length > 0 && totalPages > 0 && (
+            {!ticketsLoading && selectedListIds.length > 0 && totalPages > 1 && (
                 <div className="p-3 border-t bg-muted/30 flex-shrink-0 flex items-center justify-center">
                     <Pagination
                         currentPage={currentPage}
