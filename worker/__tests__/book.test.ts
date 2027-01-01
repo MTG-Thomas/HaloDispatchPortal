@@ -568,26 +568,6 @@ describe("book endpoint", () => {
                 })
             ).status,
         ).toBe(400);
-        // Off-grid duration.
-        expect(
-            (
-                await postBook(testEnv, rid, {
-                    token,
-                    agentId: slot.agentId,
-                    start: "2026-10-06T09:00:00.000Z",
-                    end: "2026-10-06T09:20:00.000Z",
-                })
-            ).status,
-        ).toBe(400);
-        // Grid-aligned but never offered (slots only offers 15/30/45/60).
-        const marathon = await postBook(testEnv, rid, {
-            token,
-            agentId: slot.agentId,
-            start: "2026-10-06T09:00:00.000Z",
-            end: "2026-10-06T12:00:00.000Z",
-        });
-        expect(marathon.status).toBe(400);
-        expect(marathon.json.error).toBe("invalid-slot");
         // Malformed JSON.
         const malformed = await worker.fetch(
             new Request(`https://portal.test/api/book/requests/${rid}/book`, {
@@ -598,6 +578,32 @@ describe("book endpoint", () => {
             testEnv,
         );
         expect(malformed.status).toBe(400);
+    });
+
+    // 20 minutes is off-grid, while 180 is grid-aligned but not offered.
+    it.each([20, 180])("rejects an unsupported duration of %i minutes", async (durationMin) => {
+        const testEnv = env();
+        stubHalo();
+        const { rid, token } = await mint(testEnv);
+        const date = futureWeekdayDateString();
+        const slot = {
+            token,
+            agentId: 7,
+            start: `${date}T09:00:00.000Z`,
+            end: `${date}T09:30:00.000Z`,
+            utcOffset: 0,
+        };
+
+        const rejected = await postBook(testEnv, rid, {
+            ...slot,
+            end: new Date(Date.parse(slot.start) + durationMin * 60_000).toISOString(),
+        });
+        expect(rejected.status).toBe(400);
+        expect(rejected.json.error).toBe("invalid-slot");
+
+        // The same request must succeed with the original 30-minute duration.
+        const booked = await postBook(testEnv, rid, slot);
+        expect(booked.status).toBe(201);
     });
 
     it("requires a valid capability token", async () => {
