@@ -178,22 +178,20 @@ function overlapsBuffered(
     return overlaps(startMs, endMs, block.startMs - bufferMs, block.endMs + bufferMs);
 }
 
-/**
- * Synthetic agent mirroring the slot-engine workday (Mon-Fri 09:00-17:00
- * defaults), so the shared capacity rules judge the same working day the
- * slots are offered in.
- */
-function syntheticAgent(agentId: number): Agent {
+/** Convert a schedule bound to HH:mm, preserving a midnight end as 24:00. */
+function formatWorkdayMinutes(minutes: number): string {
+    const hour = Math.floor(minutes / 60);
+    return `${String(hour).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+}
+
+/** Give the shared capacity rules the same weekday window used to offer slots. */
+function syntheticAgent(agentId: number, window: AgentWindow): Agent {
     const working = {
         isWorking: true,
-        startTime: DEFAULT_WORKDAY_START,
-        endTime: DEFAULT_WORKDAY_END,
+        startTime: formatWorkdayMinutes(window.startMin),
+        endTime: formatWorkdayMinutes(window.endMin),
     };
-    const off = {
-        isWorking: false,
-        startTime: DEFAULT_WORKDAY_START,
-        endTime: DEFAULT_WORKDAY_END,
-    };
+    const off = { ...working, isWorking: false };
     return {
         id: agentId,
         name: `Agent ${agentId}`,
@@ -225,6 +223,7 @@ function syntheticAgent(agentId: number): Agent {
  */
 function isAgentDayFull(
     agentId: number,
+    window: AgentWindow,
     agentBusy: SlotBusyBlock[],
     midnightUtc: number,
     utcOffsetMin: number,
@@ -243,7 +242,7 @@ function isAgentDayFull(
         updatedAt: new Date(block.startMs + offsetMs),
     }));
     const day = dayUtilization(
-        syntheticAgent(agentId),
+        syntheticAgent(agentId, window),
         appointments,
         new Date(midnightUtc + offsetMs + 12 * 60 * 60 * 1000),
     );
@@ -302,7 +301,7 @@ export function computeSlots(input: ComputeSlotsInput): DaySlots[] {
         const dayEndUtc = midnightUtc + DAY_MS;
         const slots: SlotOption[] = [];
         for (const agentId of input.agentIds) {
-            const { startMin, endMin } = windowForAgent(input.schedules, agentId, fallback);
+            const window = windowForAgent(input.schedules, agentId, fallback);
             const agentBusy = input.busy.filter((b) => b.agentId === agentId);
             if (
                 agentBusy.some(
@@ -311,10 +310,10 @@ export function computeSlots(input: ComputeSlotsInput): DaySlots[] {
             ) {
                 continue;
             }
-            if (isAgentDayFull(agentId, agentBusy, midnightUtc, input.utcOffsetMin)) {
+            if (isAgentDayFull(agentId, window, agentBusy, midnightUtc, input.utcOffsetMin)) {
                 continue;
             }
-            for (let t = startMin; t + durationMin <= endMin; t += gridMin) {
+            for (let t = window.startMin; t + durationMin <= window.endMin; t += gridMin) {
                 const startMs = midnightUtc + t * 60_000;
                 if (startMs <= input.nowMs) {
                     continue;
@@ -323,10 +322,7 @@ export function computeSlots(input: ComputeSlotsInput): DaySlots[] {
                 if (
                     input.businessOffsetMin !== undefined &&
                     input.businessOffsetMin !== input.utcOffsetMin &&
-                    !withinBusinessHours(startMs, endMs, input.businessOffsetMin, {
-                        startMin,
-                        endMin,
-                    })
+                    !withinBusinessHours(startMs, endMs, input.businessOffsetMin, window)
                 ) {
                     continue;
                 }

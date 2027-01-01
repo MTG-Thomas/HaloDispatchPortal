@@ -102,6 +102,50 @@ test.describe("authenticated dispatch (fixtures)", () => {
         expect(apiCalls.some((p) => p.endsWith("/api/Tickets"))).toBe(true);
     });
 
+    for (const size of [100, 25]) {
+        test(`pages forward and back at ${size} tickets per page`, async ({ page }) => {
+            const tickets = Array.from({ length: size + 1 }, (_, i) => ({
+                ...ticketsFixture.tickets[0],
+                id: i + 1,
+                summary: `Paged ticket ${i + 1}`,
+            }));
+            await page.route(`${RESOURCE_SERVER}/api/Tickets*`, (route) => {
+                const params = new URL(route.request().url()).searchParams;
+                expect(params.get("pageinate")).toBe("true");
+                expect(params.get("list_id")).toBe("11");
+                const pageNo = Number(params.get("page_no"));
+                const pageSize = Number(params.get("page_size"));
+                return route.fulfill({
+                    json: {
+                        page_no: pageNo,
+                        page_size: pageSize,
+                        record_count: tickets.length,
+                        tickets: tickets.slice((pageNo - 1) * pageSize, pageNo * pageSize),
+                    },
+                });
+            });
+
+            await page.goto("/");
+            const first = page.getByText("Paged ticket 1", { exact: true });
+            await expect(first).toBeVisible();
+            if (size === 25) {
+                await page.getByLabel("Tickets per page").click();
+                await page.getByRole("option", { name: "25 / page" }).click();
+            }
+            const next = page.getByTitle("Next page");
+            const previous = page.getByTitle("Previous page");
+            await expect(next).toBeEnabled();
+            await expect(previous).toBeDisabled();
+            await next.click();
+            await expect(page.getByText(`Paged ticket ${size + 1}`, { exact: true })).toBeVisible();
+            await expect(first).toHaveCount(0);
+            await expect(next).toBeDisabled();
+            await previous.click();
+            await expect(first).toBeVisible();
+            await expect(previous).toBeDisabled();
+        });
+    }
+
     test("command palette opens and switches views", async ({ page }) => {
         await page.goto("/");
         await expect(page.getByText("Smoke-test printer offline")).toBeVisible({ timeout: 15_000 });

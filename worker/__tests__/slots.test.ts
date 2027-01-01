@@ -467,6 +467,58 @@ describe("bookingWindowIso", () => {
 describe("per-agent schedules", () => {
     const shortDay = [{ agentId: 7, startMin: 600, endMin: 720 }]; // 10:00-12:00
 
+    it("keeps the last half hour of an 8.5-hour shift after eight busy hours", () => {
+        const input = {
+            agentIds: [7],
+            nowMs: MONDAY,
+            utcOffsetMin: 0,
+            days: 1,
+            schedules: [{ agentId: 7, startMin: 510, endMin: 1020 }], // 08:30-17:00
+            busy: [
+                {
+                    agentId: 7,
+                    startMs: Date.parse("2026-10-05T08:30:00Z"),
+                    endMs: Date.parse("2026-10-05T16:30:00Z"),
+                    allDay: false,
+                },
+            ],
+        };
+        expect(computeSlots(input)).toEqual([
+            {
+                date: "2026-10-05",
+                slots: [
+                    {
+                        agentId: 7,
+                        start: "2026-10-05T16:30:00.000Z",
+                        end: "2026-10-05T17:00:00.000Z",
+                    },
+                ],
+            },
+        ]);
+        expect(computeSlots({ ...input, bufferMin: 15 })).toEqual([]);
+    });
+
+    it("enforces a short shift's utilization cap even when a gap remains", () => {
+        // 09:00-11:00 consumes the full two-hour allowance of the 10:00-12:00 shift.
+        expect(
+            computeSlots({
+                agentIds: [7],
+                nowMs: MONDAY,
+                utcOffsetMin: 0,
+                days: 1,
+                schedules: shortDay,
+                busy: [
+                    {
+                        agentId: 7,
+                        startMs: Date.parse("2026-10-05T09:00:00Z"),
+                        endMs: Date.parse("2026-10-05T11:00:00Z"),
+                        allDay: false,
+                    },
+                ],
+            }),
+        ).toEqual([]);
+    });
+
     it("offers slots inside the agent's custom window", () => {
         const days = computeSlots({
             agentIds: [7],

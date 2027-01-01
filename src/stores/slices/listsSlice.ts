@@ -53,6 +53,7 @@ export const createListsSlice: StateCreator<DispatchState, [], [], ListsSlice> =
                 haloTickets: [],
                 ticketsByList: new Map(),
                 currentPage: 1,
+                ticketPageCount: 0,
             });
 
             // Automatically load view lists for the new area
@@ -117,7 +118,7 @@ export const createListsSlice: StateCreator<DispatchState, [], [], ListsSlice> =
                 set({
                     haloTickets: [],
                     ticketsByList: new Map(),
-                    totalRecords: 0,
+                    ticketPageCount: 0,
                 });
             }
         },
